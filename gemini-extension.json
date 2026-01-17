@@ -1,0 +1,7 @@
+{
+  "name": "gemini-cli-skill-creator",
+  "description": "Extension for creating effective skills",
+  "version": "0.0.1",
+  "contextFileName": "GEMINI.md",
+  "author": "involvex"
+}

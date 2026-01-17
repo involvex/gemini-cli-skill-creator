@@ -1,6 +1,6 @@
 {
   "name": "@involvex/gemini-cli-skill-creator",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Extension for creating effective skills in Gemini CLI",
   "keywords": [
     "gemini-cli",
@@ -34,7 +34,7 @@
     "format": "prettier . --write",
     "install-deps": "bun run scripts/install.ts",
     "install-ext": "npm run build && gemini extension install .",
-    "lint": "eslint . --ignore-pattern 'dist/' --ignore-pattern 'node_modules/' --ignore-pattern 'src/__tests__/'",
+    "lint": "eslint . --ignore-pattern 'dist/' --ignore-pattern 'node_modules/' --ignore-pattern 'src/__tests__/' --ignore-pattern 'templates/'",
     "lint:fix": "eslint . --fix",
     "start": "bun run dist/skill-creator.js",
     "test": "jest",

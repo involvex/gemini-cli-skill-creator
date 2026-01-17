@@ -23,6 +23,7 @@ export default tseslint.config(
       "dist/*",
       "src/__tests__/**",
       "src/__tests__/SkillCreatorExtension.test.ts",
+      "templates/*",
     ],
   },
   eslint.configs.recommended,

@@ -1,0 +1,42 @@
+{
+  "description": "A plugin template for UI components with React integration",
+  "category": "ui",
+  "parameters": [
+    {
+      "name": "name",
+      "type": "string",
+      "description": "The name of the plugin",
+      "required": true
+    },
+    {
+      "name": "componentType",
+      "type": "choice",
+      "description": "Type of UI component",
+      "required": false,
+      "default": "functional",
+      "choices": [
+        "functional",
+        "class",
+        "hook"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "source": "src/component.tsx",
+      "destination": "src/component.tsx",
+      "template": true
+    },
+    {
+      "source": "src/index.ts",
+      "destination": "src/index.ts",
+      "template": true
+    },
+    {
+      "source": "tests/component.test.tsx",
+      "destination": "tests/component.test.tsx",
+      "template": true
+    }
+  ],
+  "hooks": []
+}

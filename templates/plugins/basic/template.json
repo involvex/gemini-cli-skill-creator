@@ -1,0 +1,64 @@
+{
+  "description": "A basic plugin template with essential structure",
+  "category": "general",
+  "parameters": [
+    {
+      "name": "name",
+      "type": "string",
+      "description": "The name of the plugin",
+      "required": true
+    },
+    {
+      "name": "description",
+      "type": "string",
+      "description": "A brief description of what the plugin does",
+      "required": true
+    },
+    {
+      "name": "author",
+      "type": "string",
+      "description": "The author of the plugin",
+      "required": false,
+      "default": "Anonymous"
+    }
+  ],
+  "files": [
+    {
+      "source": "src/index.ts",
+      "destination": "src/index.ts",
+      "template": true
+    },
+    {
+      "source": "tests/index.test.ts",
+      "destination": "tests/index.test.ts",
+      "template": true
+    },
+    {
+      "source": "tsconfig.json",
+      "destination": "tsconfig.json",
+      "template": true
+    },
+    {
+      "source": "jest.config.js",
+      "destination": "jest.config.js",
+      "template": true
+    },
+    {
+      "source": ".eslintrc.js",
+      "destination": ".eslintrc.js",
+      "template": true
+    },
+    {
+      "source": ".gitignore",
+      "destination": ".gitignore",
+      "template": false
+    }
+  ],
+  "hooks": [
+    {
+      "name": "npm-install",
+      "script": "npm-install",
+      "order": 1
+    }
+  ]
+}

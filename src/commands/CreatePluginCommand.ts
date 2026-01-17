@@ -77,20 +77,30 @@ export interface CreatePluginOptions {
   repository?: string;
   help?: boolean;
   hooks?: string[];
+  parameters?: Record<string, unknown>;
 }
+
+type PromptQuestion = import("inquirer").DistinctQuestion<
+  import("inquirer").Answers
+>;
 
 export class CreatePluginCommand {
   private logger: Logger;
   private errorHandler: ErrorHandler;
   private templatesDir: string;
   private configPath: string;
-  public promptInteractiveMode(
-    name: string,
-    finalOptions: CreatePluginOptions,
-  ) {
-    console.log("Interactive mode not yet implemented", finalOptions);
-    // TODO: Implement interactive mode
-  }
+  private templateCache: Map<string, PluginTemplate> = new Map();
+  private readonly defaultTemplate = "basic";
+  private readonly templateHelpers: Record<string, (value: unknown) => string> =
+    {
+      pascalCase: value => this.toPascalCase(String(value ?? "")),
+      camelCase: value => this.toCamelCase(String(value ?? "")),
+      kebabCase: value => this.toKebabCase(String(value ?? "")),
+      snakeCase: value => this.toSnakeCase(String(value ?? "")),
+      upperCase: value => String(value ?? "").toUpperCase(),
+      lowerCase: value => String(value ?? "").toLowerCase(),
+      titleCase: value => this.toTitleCase(String(value ?? "")),
+    };
 
   constructor(
     logger: Logger,
@@ -208,6 +218,7 @@ export class CreatePluginCommand {
       license: (options.license as string) || "MIT",
       repository: options.repository as string,
       hooks: (options.hooks as string[]) || [],
+      parameters: (options.parameters as Record<string, unknown>) || undefined,
     };
   }
 
@@ -245,6 +256,8 @@ export class CreatePluginCommand {
     options: CreatePluginOptions,
   ): Promise<string> {
     try {
+      await this.ensureDefaultTemplates();
+
       // Validate plugin name
       this.validatePluginName(name);
 
@@ -256,14 +269,13 @@ export class CreatePluginCommand {
 
       // Get template
       const template = await this.getTemplate(finalOptions.template!);
-      if (template === undefined) {
-        throw new Error(`Template '${finalOptions.template}' not found`);
-      } else {
-        // TODO: Handle case where template is found but has issues
-        if (template === "undefined") {
-          throw new Error(`Template '${finalOptions.template}' is invalid`);
-        }
-      }
+
+      // Resolve template parameters (prompt if necessary)
+      const templateParameters = await this.collectTemplateParameters(
+        template,
+        name,
+        finalOptions,
+      );
 
       // Validate directory
       const targetDir = await this.validateDirectory(
@@ -273,12 +285,23 @@ export class CreatePluginCommand {
       );
 
       // Create plugin
-      await this.createPlugin(name, template, targetDir, {
-        force: finalOptions.force ?? false,
-      });
+      await this.createPlugin(
+        name,
+        template,
+        targetDir,
+        finalOptions,
+        templateParameters,
+      );
 
       // Run post-generation hooks
-      await this.runHooks?.(template ?? this.runHooks, targetDir, finalOptions);
+      if (template.hooks?.length) {
+        await this.runHooks(
+          template.hooks,
+          targetDir,
+          templateParameters,
+          finalOptions.verbose,
+        );
+      }
 
       // Generate summary
       return this.generateSummary(name, targetDir, template, finalOptions);
@@ -346,16 +369,257 @@ export class CreatePluginCommand {
     }
 
     // Interactive mode for missing required options
-    if (
+    const requiresPrompt =
+      finalOptions.interactive === true ||
       !finalOptions.directory ||
       !finalOptions.template ||
-      !finalOptions.author
-    ) {
+      !finalOptions.author;
+
+    if (requiresPrompt) {
       const interactive = await this.promptInteractiveMode(name, finalOptions);
       Object.assign(finalOptions, interactive);
     }
 
+    if (!finalOptions.directory) {
+      throw new Error("Target directory is required");
+    }
+    if (!finalOptions.template) {
+      finalOptions.template = this.defaultTemplate;
+    }
+    if (!finalOptions.author) {
+      finalOptions.author = "Anonymous";
+    }
+
     return finalOptions;
+  }
+
+  public async promptInteractiveMode(
+    name: string,
+    finalOptions: CreatePluginOptions,
+  ): Promise<CreatePluginOptions> {
+    const inquirerModule = await import("inquirer");
+    const inquirer = inquirerModule.default;
+    const templates = await this.listTemplates();
+
+    if (templates.length === 0) {
+      throw new Error(
+        "No plugin templates available. Please add a template to continue.",
+      );
+    }
+
+    const questions: PromptQuestion[] = [];
+
+    if (!finalOptions.directory) {
+      questions.push({
+        type: "input",
+        name: "directory",
+        message: "Where should the plugin be created?",
+        default: path.join(process.cwd(), "plugins"),
+        validate: (input: unknown) => {
+          const value = typeof input === "string" ? input : String(input ?? "");
+          return value.trim().length > 0 || "Directory is required";
+        },
+      } as PromptQuestion);
+    }
+
+    if (!finalOptions.template) {
+      questions.push({
+        type: "select",
+        name: "template",
+        message: "Select a template",
+        default: this.defaultTemplate,
+        choices: templates.map(template => ({
+          name: `${template.name} – ${template.description}`,
+          value: template.name,
+        })),
+      } as PromptQuestion);
+    }
+
+    if (!finalOptions.description) {
+      questions.push({
+        type: "input",
+        name: "description",
+        message: "Provide a short description",
+        default: `A ${name} plugin`,
+        validate: (input: unknown) => {
+          const value = typeof input === "string" ? input : String(input ?? "");
+          return (
+            value.trim().length >= 5 ||
+            "Description must be at least 5 characters"
+          );
+        },
+      } as PromptQuestion);
+    }
+
+    if (!finalOptions.author) {
+      questions.push({
+        type: "input",
+        name: "author",
+        message: "Author name",
+        default: os.userInfo().username,
+        validate: (input: unknown) => {
+          const value = typeof input === "string" ? input : String(input ?? "");
+          return value.trim().length > 0 || "Author is required";
+        },
+      } as PromptQuestion);
+    }
+
+    if (!finalOptions.license) {
+      questions.push({
+        type: "input",
+        name: "license",
+        message: "License",
+        default: "MIT",
+      } as PromptQuestion);
+    }
+
+    if (!finalOptions.repository) {
+      questions.push({
+        type: "input",
+        name: "repository",
+        message: "Repository URL (optional)",
+        validate: (input: unknown) => {
+          if (input === undefined || input === null) return true;
+          const value = typeof input === "string" ? input : String(input);
+          return value.length === 0 || /^https?:\/\//.test(value)
+            ? true
+            : "Provide a valid URL";
+        },
+      } as PromptQuestion);
+    }
+
+    if (!finalOptions.force) {
+      questions.push({
+        type: "confirm",
+        name: "force",
+        message: "Overwrite existing directory if it exists?",
+        default: false,
+      } as PromptQuestion);
+    }
+
+    if (questions.length === 0) {
+      return finalOptions;
+    }
+
+    const answers = await inquirer.prompt(questions as PromptQuestion[]);
+    return {
+      ...finalOptions,
+      ...answers,
+    };
+  }
+
+  private async collectTemplateParameters(
+    template: PluginTemplate,
+    pluginName: string,
+    options: CreatePluginOptions,
+  ): Promise<Record<string, unknown>> {
+    const parameters = await this.processParameters(
+      template.parameters,
+      pluginName,
+      options,
+    );
+
+    if (!template.parameters?.length) {
+      return parameters;
+    }
+
+    const missingParams = template.parameters.filter(param => {
+      const value =
+        parameters[param.name] ?? options.parameters?.[param.name] ?? null;
+      return value === null || value === undefined;
+    });
+
+    if (missingParams.length === 0) {
+      return parameters;
+    }
+
+    const shouldPrompt = options.interactive !== false;
+
+    if (shouldPrompt) {
+      const inquirerModule = await import("inquirer");
+      const inquirer = inquirerModule.default;
+      const questions: PromptQuestion[] = missingParams.map(
+        param =>
+          ({
+            type: this.mapParameterTypeToPrompt(param.type, param.choices),
+            name: param.name,
+            message: param.description,
+            choices: param.choices?.map(choice => ({
+              name: choice,
+              value: choice,
+            })),
+            default: param.default,
+            validate: (input: unknown) =>
+              this.validateParameterInput(param, input),
+          }) as PromptQuestion,
+      );
+
+      const answers = await inquirer.prompt(questions as PromptQuestion[]);
+      Object.assign(parameters, answers);
+    } else {
+      const missingNames = missingParams.map(param => param.name).join(", ");
+      throw new Error(
+        `Missing required template parameters: ${missingNames}. ` +
+          "Enable interactive mode or provide parameters programmatically.",
+      );
+    }
+
+    return {
+      ...parameters,
+      ...(options.parameters || {}),
+    };
+  }
+
+  private mapParameterTypeToPrompt(
+    type: TemplateParameter["type"],
+    choices?: string[],
+  ): "input" | "select" | "confirm" | "number" {
+    if (type === "choice" && choices?.length) {
+      return "select";
+    }
+    if (type === "boolean") {
+      return "confirm";
+    }
+    if (type === "number") {
+      return "number";
+    }
+    return "input";
+  }
+
+  private validateParameterInput(
+    param: TemplateParameter,
+    rawValue: unknown,
+  ): boolean | string {
+    const value = rawValue ?? param.default;
+
+    if (
+      param.required &&
+      (value === undefined || value === null || value === "")
+    ) {
+      return `${param.name} is required`;
+    }
+
+    if (param.type === "number" && value !== undefined && value !== null) {
+      const num = Number(value);
+      if (Number.isNaN(num)) {
+        return `${param.name} must be a number`;
+      }
+    }
+
+    if (param.type === "choice" && param.choices && value) {
+      if (!param.choices.includes(String(value))) {
+        return `${param.name} must be one of: ${param.choices.join(", ")}`;
+      }
+    }
+
+    if (param.validation && value) {
+      const regex = new RegExp(param.validation);
+      if (!regex.test(String(value))) {
+        return `${param.name} is invalid`;
+      }
+    }
+
+    return true;
   }
 
   private async processParameters(
@@ -372,6 +636,13 @@ export class CreatePluginCommand {
       repository: options.repository,
       createdAt: new Date().toISOString(),
       year: new Date().getFullYear(),
+      packageName: this.toPackageName(pluginName),
+      pascalName: this.toPascalCase(pluginName),
+      camelName: this.toCamelCase(pluginName),
+      kebabName: this.toKebabCase(pluginName),
+      snakeName: this.toSnakeCase(pluginName),
+      titleName: this.toTitleCase(pluginName),
+      ...(options.parameters || {}),
     };
 
     for (const param of templateParams) {
@@ -414,12 +685,10 @@ export class CreatePluginCommand {
     await fs.ensureDir(path.dirname(destPath));
 
     if (file.template) {
-      // Process as template
       const content = await fs.readFile(sourcePath, "utf-8");
       const processedContent = this.processTemplateContent(content, parameters);
       await fs.writeFile(destPath, processedContent);
     } else {
-      // Copy as-is
       await fs.copy(sourcePath, destPath);
     }
 
@@ -432,10 +701,20 @@ export class CreatePluginCommand {
   ): string {
     let processed = content;
 
-    // Simple template replacement (can be enhanced with Handlebars)
+    processed = processed.replace(
+      /{{\s*([a-zA-Z]+)\s+([a-zA-Z0-9_.-]+)\s*}}/g,
+      (_match, helperName: string, key: string) => {
+        const helper = this.templateHelpers[helperName];
+        if (!helper) {
+          return String(parameters[key] ?? "");
+        }
+        return helper(parameters[key]);
+      },
+    );
+
     for (const [key, value] of Object.entries(parameters)) {
-      const regex = new RegExp(`{{\\s*${key}\\s*}}`, "g");
-      processed = processed.replace(regex, String(value));
+      const regex = new RegExp(`{{*${key}*}}`, "g");
+      processed = processed.replace(regex, String(value ?? ""));
     }
 
     return processed;
@@ -475,7 +754,12 @@ export class CreatePluginCommand {
       license: (parameters.license as string) || "MIT",
 
       author: options.author || "Anonymous",
-      keywords: ["plugin", "gemini-cli", name],
+      keywords: [
+        "plugin",
+        "gemini-cli",
+        name,
+        this.getTemplateKeyword(parameters),
+      ],
       scripts: {
         build: "tsc",
         dev: "tsc --watch",
@@ -519,6 +803,8 @@ export class CreatePluginCommand {
 
 ${parameters.description}
 
+${template.description}
+
 ## Installation
 
 \`\`\`bash
@@ -528,10 +814,19 @@ npm install ${name}
 ## Usage
 
 \`\`\`typescript
-import { ${name} } from '${name}';
+import { ${this.toPascalCase(name)} } from '${name}';
 
-// TODO: Add usage examples
+const plugin = new ${this.toPascalCase(name)}();
+await plugin.initialize();
+const result = await plugin.execute();
 \`\`\`
+
+## Features
+
+- Strong typing out of the box
+- Example implementation demonstrating lifecycle methods
+- Ready-to-run test setup with Jest and ts-jest
+- ${template.category} focused scaffolding
 
 ## Development
 
@@ -548,6 +843,14 @@ npm test
 # Lint
 npm run lint
 \`\`\`
+
+## Configuration
+
+| Field | Description | Default |
+| ----- | ----------- | ------- |
+| author | Listed package author | ${parameters.author} |
+| license | Package license | ${parameters.license} |
+| repository | Git URL for the project | ${parameters.repository ?? "N/A"} |
 
 ## License
 
@@ -616,6 +919,10 @@ ${name}/
 
 ${template.description}
 
+## Template Options
+
+${this.describeTemplateParameters(template.parameters)}
+
 ## Next Steps
 
 1. Implement your plugin logic in \`src/index.ts\`
@@ -635,7 +942,8 @@ For issues and questions, please refer to the plugin's repository or contact the
   private async runHooks(
     hooks: TemplateHook[],
     targetDir: string,
-    _options: CreatePluginOptions,
+    context: Record<string, unknown>,
+    verbose?: boolean,
   ): Promise<void> {
     // Sort hooks by order
     const sortedHooks = hooks.sort((a, b) => a.order - b.order);
@@ -644,10 +952,7 @@ For issues and questions, please refer to the plugin's repository or contact the
       try {
         if (
           hook.condition &&
-          !this.evaluateCondition(
-            hook.condition,
-            _options as Record<string, unknown>,
-          )
+          !this.evaluateCondition(hook.condition, context)
         ) {
           continue;
         }
@@ -656,7 +961,7 @@ For issues and questions, please refer to the plugin's repository or contact the
 
         // Execute hook script (can be enhanced for different hook types)
         if (hook.script === "npm-install") {
-          await this.runNpmInstall(targetDir, _options.verbose);
+          await this.runNpmInstall(targetDir, verbose);
         } else if (hook.script === "git-init") {
           await this.runGitInit(targetDir);
         } else if (hook.script.startsWith("npm:")) {
@@ -674,10 +979,13 @@ For issues and questions, please refer to the plugin's repository or contact the
     verbose: boolean = false,
   ): Promise<void> {
     const { spawn } = await import("child_process");
+    const npmCommand = process.env.npm_execpath || "npm";
     return new Promise((resolve, reject) => {
-      const npm = spawn("npm", ["install"], {
+      const npm = spawn(npmCommand, ["install"], {
         cwd: targetDir,
         stdio: verbose ? "inherit" : "pipe",
+        shell: true,
+        env: { ...process.env },
       });
 
       npm.on("close", code => {
@@ -708,12 +1016,19 @@ For issues and questions, please refer to the plugin's repository or contact the
     });
   }
 
-  private async runNpmScript(targetDir: string, script: string): Promise<void> {
+  private async runNpmScript(
+    targetDir: string,
+    script: string,
+    verbose?: boolean,
+  ): Promise<void> {
     const { spawn } = await import("child_process");
+    const npmCommand = process.env.npm_execpath || "npm";
     return new Promise((resolve, reject) => {
-      const npm = spawn("npm", ["run", script], {
+      const npm = spawn(npmCommand, ["run", script], {
         cwd: targetDir,
-        stdio: "pipe",
+        stdio: verbose ? "inherit" : "pipe",
+        shell: true,
+        env: { ...process.env },
       });
 
       npm.on("close", code => {
@@ -746,15 +1061,49 @@ For issues and questions, please refer to the plugin's repository or contact the
     summary += `5. Edit ${chalk.yellow("src/index.ts")} to implement your plugin logic\n\n`;
 
     summary += `${chalk.bold("Documentation:")}\n`;
-    summary += `- ${chalk.cyan("README.md")} - General documentation\n`;
-    summary += `- ${chalk.cyan("USAGE.md")} - Usage guide\n\n`;
+    summary += `- ${chalk.cyan("README.md")} - Project overview\n`;
+    summary += `- ${chalk.cyan("USAGE.md")} - Step-by-step guide\n\n`;
 
     summary += `${chalk.dim("Happy coding! 🚀")}`;
 
     return summary;
   }
 
-  private async createDefaultTemplates(): Promise<void> {
+  private async ensureDefaultTemplates(): Promise<void> {
+    await fs.ensureDir(this.templatesDir);
+
+    await Promise.all([
+      this.ensureTemplateExists("basic", this.createBasicTemplate.bind(this)),
+      this.ensureTemplateExists(
+        "api-integration",
+        this.createApiIntegrationTemplate.bind(this),
+      ),
+      this.ensureTemplateExists(
+        "ui-component",
+        this.createUiComponentTemplate.bind(this),
+      ),
+      this.ensureTemplateExists(
+        "database-connector",
+        this.createDatabaseConnectorTemplate.bind(this),
+      ),
+    ]);
+  }
+
+  private async ensureTemplateExists(
+    templateName: string,
+    factory: (templateDir: string) => Promise<void>,
+  ): Promise<void> {
+    const dir = path.join(this.templatesDir, templateName);
+    const manifestPath = path.join(dir, "template.json");
+
+    if (await fs.pathExists(manifestPath)) {
+      return;
+    }
+
+    await factory(dir);
+  }
+
+  private async createBasicTemplate(templateDir: string): Promise<void> {
     // Create basic plugin template
     const basicTemplate = {
       description: "A basic plugin template with essential structure",
@@ -821,19 +1170,12 @@ For issues and questions, please refer to the plugin's repository or contact the
       ],
     };
 
-    const basicTemplateDir = path.join(this.templatesDir, "basic");
-    await fs.ensureDir(basicTemplateDir);
-    await fs.writeJson(
-      path.join(basicTemplateDir, "template.json"),
-      basicTemplate,
-      { spaces: 2 },
-    );
+    await fs.ensureDir(templateDir);
+    await fs.writeJson(path.join(templateDir, "template.json"), basicTemplate, {
+      spaces: 2,
+    });
 
-    // Create template files
-    await this.createBasicTemplateFiles(basicTemplateDir);
-    await this.createApiIntegrationTemplate();
-    await this.createUiComponentTemplate();
-    await this.createDatabaseConnectorTemplate();
+    await this.createBasicTemplateFiles(templateDir);
   }
 
   private async createBasicTemplateFiles(templateDir: string): Promise<void> {
@@ -1023,10 +1365,10 @@ Thumbs.db
     );
   }
 
-  private async createApiIntegrationTemplate(): Promise<void> {
-    const templateDir = path.join(this.templatesDir, "api-integration");
+  private async createApiIntegrationTemplate(
+    templateDir: string,
+  ): Promise<void> {
     await fs.ensureDir(templateDir);
-
     const template = {
       description:
         "A plugin template for API integrations with HTTP client setup",
@@ -1076,13 +1418,60 @@ Thumbs.db
     await fs.writeJson(path.join(templateDir, "template.json"), template, {
       spaces: 2,
     });
-    // Create template files similar to basic template
+
+    await this.writeFileIfMissing(
+      path.join(templateDir, "src", "client.ts"),
+      `import fetch from 'node-fetch';
+
+export interface ApiClientOptions {
+  baseUrl: string;
+  authType?: 'none' | 'bearer' | 'apikey' | 'oauth2';
+}
+
+export class ApiClient {
+  constructor(private readonly options: ApiClientOptions) {}
+
+  async get(path: string, headers: Record<string, string> = {}) {
+    const response = await fetch(this.options.baseUrl + '/' + path, {
+      headers,
+    });
+    return response.json();
+  }
+}
+`,
+    );
+
+    await this.writeFileIfMissing(
+      path.join(templateDir, "src", "index.ts"),
+      `import { ApiClient } from './client';
+
+export class {{pascalCase name}}Service {
+  private client: ApiClient;
+
+  constructor() {
+    this.client = new ApiClient({ baseUrl: '{{baseUrl}}', authType: '{{authType}}' });
   }
 
-  private async createUiComponentTemplate(): Promise<void> {
-    const templateDir = path.join(this.templatesDir, "ui-component");
-    await fs.ensureDir(templateDir);
+  async execute() {
+    return this.client.get('/health');
+  }
+}
+`,
+    );
 
+    await this.writeFileIfMissing(
+      path.join(templateDir, "tests", "client.test.ts"),
+      `describe('{{name}} client', () => {
+  it('should be defined', () => {
+    expect(true).toBe(true);
+  });
+});
+`,
+    );
+  }
+
+  private async createUiComponentTemplate(templateDir: string): Promise<void> {
+    await fs.ensureDir(templateDir);
     const template = {
       description: "A plugin template for UI components with React integration",
       category: "ui",
@@ -1125,13 +1514,46 @@ Thumbs.db
     await fs.writeJson(path.join(templateDir, "template.json"), template, {
       spaces: 2,
     });
-    // Create template files
+
+    await this.writeFileIfMissing(
+      path.join(templateDir, "src", "component.tsx"),
+      `import React from 'react';
+
+export interface {{pascalCase name}}Props {
+  heading?: string;
+}
+
+export const {{pascalCase name}}: React.FC<{{pascalCase name}}Props> = ({ heading = '{{name}} component' }) => {
+  return <div>{heading}</div>;
+};
+`,
+    );
+
+    await this.writeFileIfMissing(
+      path.join(templateDir, "src", "index.ts"),
+      `export * from './component';
+`,
+    );
+
+    await this.writeFileIfMissing(
+      path.join(templateDir, "tests", "component.test.tsx"),
+      `import React from 'react';
+import { render } from '@testing-library/react';
+import { {{pascalCase name}} } from '../src/component';
+
+describe('{{name}} component', () => {
+  it('renders without crashing', () => {
+    render(<{{pascalCase name}} />);
+  });
+});
+`,
+    );
   }
 
-  private async createDatabaseConnectorTemplate(): Promise<void> {
-    const templateDir = path.join(this.templatesDir, "database-connector");
+  private async createDatabaseConnectorTemplate(
+    templateDir: string,
+  ): Promise<void> {
     await fs.ensureDir(templateDir);
-
     const template = {
       description: "A plugin template for database connectors with ORM support",
       category: "database",
@@ -1179,52 +1601,248 @@ Thumbs.db
     await fs.writeJson(path.join(templateDir, "template.json"), template, {
       spaces: 2,
     });
-    console.log("Created database connector template", template);
-    // Create template files
+
+    await this.writeFileIfMissing(
+      path.join(templateDir, "src", "connector.ts"),
+      `export class {{pascalCase name}}Connector {
+  constructor(private readonly databaseType: string = '{{databaseType}}') {}
+
+  async connect() {
+    console.log('Connecting to', this.databaseType);
+  }
+}
+`,
+    );
+
+    await this.writeFileIfMissing(
+      path.join(templateDir, "src", "models.ts"),
+      `export interface BaseModel {
+  id: string;
+}
+`,
+    );
+
+    await this.writeFileIfMissing(
+      path.join(templateDir, "src", "index.ts"),
+      `export * from './connector';
+export * from './models';
+`,
+    );
+
+    await this.writeFileIfMissing(
+      path.join(templateDir, "tests", "connector.test.ts"),
+      `describe('{{name}} connector', () => {
+  it('connects', async () => {
+    expect(true).toBe(true);
+  });
+});
+`,
+    );
   }
 
-  public listTemplates() {
-    return [];
+  public async listTemplates(): Promise<PluginTemplate[]> {
+    await this.ensureDefaultTemplates();
+
+    if (this.templateCache.size > 0) {
+      return Array.from(this.templateCache.values());
+    }
+
+    const templates: PluginTemplate[] = [];
+    const templateDirs = await fs.readdir(this.templatesDir);
+
+    for (const dir of templateDirs) {
+      const template = await this.loadTemplate(dir);
+      if (template) {
+        templates.push(template);
+        this.templateCache.set(template.name, template);
+      }
+    }
+
+    return templates;
   }
 
-  public getTemplateInfo(templateName: string): PluginTemplate | undefined {
-    console.log("Getting template info for:", templateName);
-    const templateInfo = this.getTemplateInfo(templateName);
-    console.log("Template info:", templateInfo);
-    return templateInfo;
-  }
-  public getTemplate(templateName: string) {
-    console.log("Getting template:", templateName);
-  }
-
-  public createPlugin(
-    pluginName: string,
+  public async getTemplateInfo(
     templateName: string,
-    directory: string,
-    finalOptions: Record<string, boolean>,
-  ) {
-    console.log("Creating plugin:", {
-      pluginName,
-      templateName,
-      directory,
-      finalOptions,
-    });
-    console.log("Plugin creation logic will be implemented here", {
-      pluginName,
-      templateName,
-      directory,
-      finalOptions,
-    });
-    // Implementation will be added later
+  ): Promise<PluginTemplate | undefined> {
+    return this.getTemplate(templateName);
   }
 
-  public validateDirectory(
+  public async getTemplate(templateName: string): Promise<PluginTemplate> {
+    const normalized = templateName || this.defaultTemplate;
+
+    if (this.templateCache.has(normalized)) {
+      return this.templateCache.get(normalized)!;
+    }
+
+    const template = await this.loadTemplate(normalized);
+    if (template) {
+      this.templateCache.set(normalized, template);
+      return template;
+    }
+
+    if (normalized !== this.defaultTemplate) {
+      this.logger.warn(
+        `Template '${normalized}' not found. Falling back to '${this.defaultTemplate}'.`,
+      );
+      const fallback = await this.loadTemplate(this.defaultTemplate);
+      if (fallback) {
+        this.templateCache.set(this.defaultTemplate, fallback);
+        return fallback;
+      }
+    }
+
+    throw new Error(
+      `Template '${normalized}' not found and default template is unavailable`,
+    );
+  }
+
+  private async loadTemplate(
+    name: string,
+  ): Promise<PluginTemplate | undefined> {
+    const templatePath = path.join(this.templatesDir, name);
+    const manifestPath = path.join(templatePath, "template.json");
+
+    if (!(await fs.pathExists(manifestPath))) {
+      return undefined;
+    }
+
+    const manifest = await fs.readJson(manifestPath);
+    return {
+      name,
+      description: manifest.description,
+      category: manifest.category || "general",
+      path: templatePath,
+      parameters: manifest.parameters || [],
+      files: manifest.files || [],
+      hooks: manifest.hooks || [],
+    };
+  }
+
+  private async createPlugin(
+    pluginName: string,
+    template: PluginTemplate,
+    directory: string,
+    options: CreatePluginOptions,
+    parameters: Record<string, unknown>,
+  ): Promise<void> {
+    for (const file of template.files) {
+      await this.processTemplateFile(
+        file,
+        template.path,
+        directory,
+        parameters,
+      );
+    }
+
+    await this.generatePackageJson(pluginName, directory, parameters, options);
+    await this.generateReadme(pluginName, directory, template, parameters);
+    await this.generateUsage(pluginName, directory, template, parameters);
+
+    this.logger.info(`Plugin '${pluginName}' created at ${directory}`);
+  }
+
+  private async validateDirectory(
     directory: string,
     name: string,
-    finalOptions: boolean | undefined,
-  ) {
-    console.log("Validating directory:", { directory, name, finalOptions });
-    // Implementation will be added later
-    return directory;
+    force?: boolean,
+  ): Promise<string> {
+    const resolvedInput = path.resolve(directory);
+    const targetDir =
+      path.basename(resolvedInput) === name
+        ? resolvedInput
+        : path.join(resolvedInput, name);
+
+    await fs.ensureDir(path.dirname(targetDir));
+
+    const exists = await fs.pathExists(targetDir);
+    if (exists) {
+      const contents = await fs.readdir(targetDir);
+      if (contents.length > 0 && !force) {
+        throw new Error(
+          `Target directory '${targetDir}' already exists. Use --force to overwrite.`,
+        );
+      }
+      if (force) {
+        await fs.emptyDir(targetDir);
+      }
+    } else {
+      await fs.ensureDir(targetDir);
+    }
+
+    return targetDir;
+  }
+
+  private toPascalCase(value: string): string {
+    return value
+      .replace(/[-_\s]+(.)?/g, (_match, chr) => (chr ? chr.toUpperCase() : ""))
+      .replace(/^(.)/, (match: string) => match.toUpperCase());
+  }
+
+  private toCamelCase(value: string): string {
+    const pascal = this.toPascalCase(value);
+    return pascal.charAt(0).toLowerCase() + pascal.slice(1);
+  }
+
+  private toKebabCase(value: string): string {
+    return value
+      .replace(/([a-z])([A-Z])/g, "$1-$2")
+      .replace(/\s+/g, "-")
+      .toLowerCase();
+  }
+
+  private toSnakeCase(value: string): string {
+    return value
+      .replace(/([a-z])([A-Z])/g, "$1_$2")
+      .replace(/[-\s]+/g, "_")
+      .toLowerCase();
+  }
+
+  private toTitleCase(value: string): string {
+    return value
+      .replace(/[-_]/g, " ")
+      .replace(/\b\w/g, char => char.toUpperCase());
+  }
+
+  private toPackageName(name: string): string {
+    const sanitized = name.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+    return sanitized.replace(/--+/g, "-");
+  }
+
+  private describeTemplateParameters(parameters?: TemplateParameter[]): string {
+    if (!parameters || parameters.length === 0) {
+      return "This template does not require additional configuration.";
+    }
+
+    const rows = parameters.map(
+      param =>
+        `- **${param.name}** (${param.type})${param.required ? " – required" : ""}: ${param.description}`,
+    );
+
+    return rows.join("\n");
+  }
+
+  private getTemplateKeyword(parameters: Record<string, unknown>): string {
+    const candidateKeys = ["template", "category", "type", "language", "kind"];
+
+    for (const key of candidateKeys) {
+      const value = parameters[key];
+      if (typeof value === "string" && value.trim().length > 0) {
+        return value.trim().toLowerCase();
+      }
+    }
+
+    return "plugin";
+  }
+
+  private async writeFileIfMissing(
+    filePath: string,
+    content: string,
+  ): Promise<void> {
+    if (await fs.pathExists(filePath)) {
+      return;
+    }
+
+    await fs.ensureDir(path.dirname(filePath));
+    await fs.writeFile(filePath, content);
   }
 }

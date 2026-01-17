@@ -21,6 +21,9 @@ describe("SkillCreatorExtension", () => {
     jest.clearAllMocks();
     (fs.ensureDir as any).mockResolvedValue(undefined);
     (fs.readdir as any).mockResolvedValue([]);
+    (fs.readFile as any).mockResolvedValue(
+      "---\nname: test-skill\ndescription: A test skill\n---\n\n# Test Skill\n",
+    );
     extension = new SkillCreatorExtension(mockConfig);
   });
 

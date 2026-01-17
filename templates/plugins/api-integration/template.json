@@ -1,0 +1,49 @@
+{
+  "description": "A plugin template for API integrations with HTTP client setup",
+  "category": "api",
+  "parameters": [
+    {
+      "name": "name",
+      "type": "string",
+      "description": "The name of the plugin",
+      "required": true
+    },
+    {
+      "name": "baseUrl",
+      "type": "string",
+      "description": "Base URL for the API",
+      "required": true
+    },
+    {
+      "name": "authType",
+      "type": "choice",
+      "description": "Authentication type",
+      "required": false,
+      "default": "none",
+      "choices": [
+        "none",
+        "bearer",
+        "apikey",
+        "oauth2"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "source": "src/client.ts",
+      "destination": "src/client.ts",
+      "template": true
+    },
+    {
+      "source": "src/index.ts",
+      "destination": "src/index.ts",
+      "template": true
+    },
+    {
+      "source": "tests/client.test.ts",
+      "destination": "tests/client.test.ts",
+      "template": true
+    }
+  ],
+  "hooks": []
+}

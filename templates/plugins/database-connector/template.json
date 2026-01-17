@@ -1,0 +1,48 @@
+{
+  "description": "A plugin template for database connectors with ORM support",
+  "category": "database",
+  "parameters": [
+    {
+      "name": "name",
+      "type": "string",
+      "description": "The name of the plugin",
+      "required": true
+    },
+    {
+      "name": "databaseType",
+      "type": "choice",
+      "description": "Database type",
+      "required": false,
+      "default": "postgresql",
+      "choices": [
+        "postgresql",
+        "mysql",
+        "mongodb",
+        "sqlite"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "source": "src/connector.ts",
+      "destination": "src/connector.ts",
+      "template": true
+    },
+    {
+      "source": "src/models.ts",
+      "destination": "src/models.ts",
+      "template": true
+    },
+    {
+      "source": "src/index.ts",
+      "destination": "src/index.ts",
+      "template": true
+    },
+    {
+      "source": "tests/connector.test.ts",
+      "destination": "tests/connector.test.ts",
+      "template": true
+    }
+  ],
+  "hooks": []
+}

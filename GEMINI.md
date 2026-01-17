@@ -67,31 +67,14 @@ _Note: `/skills disable` and `/skills enable` default to the `user` scope. Use
 
 The `gemini skills` command provides management utilities:
 
-```bash
+````bash
 # List all discovered skills
 gemini skills list
 
 # Install a skill from a Git repository, local directory, or zipped skill file (.skill)
 # Uses the user scope by default (~/.gemini/skills)
-gemini skills install https://github.com/user/repo.git
-gemini skills install /path/to/local/skill
-gemini skills install /path/to/local/my-expertise.skill
+gemini extensions install https://github.com/involvex/gemini-cli-skill-creator
 
-# Install a specific skill from a monorepo or subdirectory using --path
-gemini skills install https://github.com/my-org/my-skills.git --path skills/frontend-design
-
-# Install to the workspace scope (.gemini/skills)
-gemini skills install /path/to/skill --scope workspace
-
-# Uninstall a skill by name
-gemini skills uninstall my-expertise --scope workspace
-
-# Enable a skill (globally)
-gemini skills enable my-expertise
-
-# Disable a skill. Can use --scope to specify workspace or user (defaults to workspace)
-gemini skills disable my-expertise --scope workspace
-```
 
 ## Creating a Skill
 
@@ -109,7 +92,7 @@ my-skill/
 ├── scripts/       (Optional) Executable scripts/tools
 ├── references/    (Optional) Static documentation and examples
 └── assets/        (Optional) Templates and binary resources
-```
+````
 
 ### Basic Structure (SKILL.md)
 

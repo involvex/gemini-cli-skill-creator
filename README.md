@@ -24,7 +24,7 @@ A comprehensive extension for Gemini CLI that enables project-specific skill dev
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-org/gemini-cli-skill-creator.git
+git clone https://github.com/involvex/gemini-cli-skill-creator
 cd gemini-cli-skill-creator
 
 # Install dependencies

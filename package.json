@@ -29,6 +29,7 @@
   "scripts": {
     "prebuild": "npm run format && npm run lint:fix && npm run typecheck",
     "build": "bun build bin/skill-creator.ts --preload=\"src/index.ts\" --outfile dist/skill-creator.js --target node",
+    "changelog": "conventional-changelog -p angular -i CHANGELOG.md -s -r 0",
     "cli": "bun run bin/skill-creator.ts",
     "format": "prettier . --write",
     "install-deps": "bun run scripts/install.ts",
@@ -38,11 +39,11 @@
     "start": "bun run dist/skill-creator.js",
     "test": "jest",
     "typecheck": "tsc --noEmit",
-    "verify": "bun run scripts/install.ts",
-    "changelog": "conventional-changelog -p angular -i CHANGELOG.md -s -r 0"
+    "verify": "bun run scripts/install.ts"
   },
   "dependencies": {
     "@eslint/js": "^9.39.2",
+    "@types/graceful-fs": "^4.1.9",
     "chalk": "^5.6.2",
     "commander": "^14.0.2",
     "eslint-config-prettier": "^10.1.8",
@@ -56,12 +57,15 @@
     "winston": "^3.19.0"
   },
   "devDependencies": {
+    "@jest/transform": "^30.2.0",
     "@types/fs-extra": "^11.0.4",
     "@types/handlebars": "^4.1.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^25.0.9",
     "@typescript-eslint/eslint-plugin": "^8.53.0",
     "@typescript-eslint/parser": "^8.53.0",
+    "babel-jest": "^30.2.0",
+    "babel-preset-jest": "^30.2.0",
     "conventional-changelog-cli": "^5.0.0",
     "eslint": "^9.39.2",
     "jest": "^30.2.0",

@@ -1,0 +1,40 @@
+{
+  "description": "A basic skill template with essential structure",
+  "parameters": [
+    {
+      "name": "name",
+      "type": "string",
+      "description": "The name of the skill",
+      "required": true
+    },
+    {
+      "name": "description",
+      "type": "string",
+      "description": "A brief description of what the skill does",
+      "required": true
+    },
+    {
+      "name": "author",
+      "type": "string",
+      "description": "The author of the skill",
+      "required": false,
+      "default": "Anonymous"
+    },
+    {
+      "name": "language",
+      "type": "choice",
+      "description": "Primary programming language for the skill",
+      "required": false,
+      "default": "general",
+      "choices": [
+        "general",
+        "javascript",
+        "python",
+        "java",
+        "cpp",
+        "go",
+        "rust"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "name": "@involvex/gemini-cli-skill-creator",
+  "version": "0.0.1",
+  "description": "Extension for creating effective skills in Gemini CLI",
+  "keywords": [
+    "gemini-cli",
+    "extension",
+    "skills",
+    "ai"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/involvex/gemini-cli-skill-creator"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/involvex"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "involvex",
+    "url": "https://involvex.github.io/Involvex"
+  },
+  "type": "commonjs",
+  "main": "bin/skill-creator.ts",
+  "bin": {
+    "skill-creator": "./dist/skill-creator.js"
+  },
+  "scripts": {
+    "prebuild": "npm run format && npm run lint:fix && npm run typecheck",
+    "build": "bun build bin/skill-creator.ts --preload=\"src/index.ts\" --outfile dist/skill-creator.js --target node",
+    "cli": "bun run bin/skill-creator.ts",
+    "format": "prettier . --write",
+    "install-deps": "bun run scripts/install.ts",
+    "install-ext": "npm run build && gemini extension install .",
+    "lint": "eslint . --ignore-pattern 'dist/' --ignore-pattern 'node_modules/' --ignore-pattern 'src/__tests__/'",
+    "lint:fix": "eslint . --fix",
+    "start": "bun run dist/skill-creator.js",
+    "test": "jest",
+    "typecheck": "tsc --noEmit",
+    "verify": "bun run scripts/install.ts",
+    "changelog": "conventional-changelog -p angular -i CHANGELOG.md -s -r 0"
+  },
+  "dependencies": {
+    "@eslint/js": "^9.39.2",
+    "chalk": "^5.6.2",
+    "commander": "^14.0.2",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-import": "^2.32.0",
+    "fs-extra": "^11.3.3",
+    "globals": "^17.0.0",
+    "handlebars": "^4.7.8",
+    "inquirer": "^13.2.0",
+    "jiti": "^2.6.1",
+    "typescript-eslint": "^8.53.0",
+    "winston": "^3.19.0"
+  },
+  "devDependencies": {
+    "@types/fs-extra": "^11.0.4",
+    "@types/handlebars": "^4.1.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^25.0.9",
+    "@typescript-eslint/eslint-plugin": "^8.53.0",
+    "@typescript-eslint/parser": "^8.53.0",
+    "conventional-changelog-cli": "^5.0.0",
+    "eslint": "^9.39.2",
+    "jest": "^30.2.0",
+    "prettier": "^3.8.0",
+    "prettier-plugin-multiline-arrays": "^4.1.3",
+    "prettier-plugin-organize-imports": "^4.3.0",
+    "prettier-plugin-packagejson": "^2.5.21",
+    "prettier-plugin-sort-imports": "^1.8.9",
+    "ts-jest": "^29.4.6",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "sponsor": {
+    "url": "https://github.com/sponsors/involvex"
+  }
+}
